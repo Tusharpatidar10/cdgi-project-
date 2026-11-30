@@ -72,24 +72,19 @@ def order():
  with db() as c:c.execute("UPDATE orders SET email_status=? WHERE id=?",(status,oid))
  return redirect("/invoice/"+token)
 def send_confirmation(email,name,oid,items,sub,tax,token):
- host=os.environ.get("SMTP_HOST")
- user=os.environ.get("SMTP_USER")
- password=os.environ.get("SMTP_PASSWORD")
- sender=os.environ.get("SMTP_FROM",user)
- if not all((host,user,password,sender)):return "Not configured"
+ from urllib.request import Request, urlopen
+ key=os.environ.get("BREVO_API_KEY")
+ sender=os.environ.get("BREVO_SENDER_EMAIL")
+ if not key or not sender:return "Not configured"
+ body=f"Dear {name}, your COD order #{oid} is confirmed.\n"+"\n".join(f"{n} x {q}: INR {q*r/100:.2f}" for n,q,r in items)+f"\nSubtotal INR {sub/100:.2f}\nGST INR {tax/100:.2f}\nTotal INR {(sub+tax)/100:.2f}\nPayment: Cash on delivery (unpaid)\nInvoice: https://jay-sawariya-seth-nursery.onrender.com/invoice/{token}\nSupport: {EMAIL}"
+ payload={"sender":{"name":"JAY SAWARIYA SETH PLANT SERIVE","email":sender},"to":[{"email":email}],"subject":f"Order #{oid} confirmed","textContent":body}
  try:
-  msg=EmailMessage()
-  msg["From"]=sender
-  msg["To"]=email
-  msg["Subject"]=f"Order #{oid} confirmed - Jay Sawariya Seth Plant Serive"
-  msg.set_content(f"Dear {name}, your COD order #{oid} is confirmed.\n"+ "\n".join(f"{n} x {q}: INR {q*r/100:.2f}" for n,q,r in items)+f"\nSubtotal INR {sub/100:.2f}\nGST INR {tax/100:.2f}\nTotal INR {(sub+tax)/100:.2f}\nInvoice: https://jay-sawariya-seth-nursery.onrender.com/invoice/{token}\nSupport: {EMAIL}")
-  with smtplib.SMTP(host,int(os.environ.get("SMTP_PORT","587")),timeout=8) as smtp:
-   smtp.starttls(context=ssl.create_default_context())
-   smtp.login(user,password)
-   smtp.send_message(msg)
-  return "Sent"
- except Exception:
-  app.logger.warning("Order confirmation email delivery failed")
+  req=Request("https://api.brevo.com/v3/smtp/email",data=json.dumps(payload).encode(),headers={"api-key":key,"Content-Type":"application/json","Accept":"application/json"},method="POST")
+  with urlopen(req,timeout=10) as response:
+   if response.status==201:return "Accepted by email provider"
+  return "Failed"
+ except Exception as exc:
+  app.logger.warning("Brevo email failed: %s",getattr(exc,"code",type(exc).__name__))
   return "Failed"
 
 @app.get("/invoice/<token>")
