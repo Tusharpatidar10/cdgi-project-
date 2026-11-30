@@ -110,7 +110,10 @@ def ticket(token):
 def admin():
  if request.method=="POST":
   with db() as c:r=c.execute("SELECT v FROM settings WHERE k='password'").fetchone()
-  if r and request.form.get("username")=="admin" and check_password_hash(r[0],request.form.get("password","")):session["admin"]=True;return redirect("/admin")
+  configured=os.environ.get("ADMIN_PASSWORD")
+  supplied=request.form.get("password","")
+  valid=(len(configured)>=12 and hmac.compare_digest(configured.encode("utf-8"),supplied.encode("utf-8"))) if configured else bool(r and check_password_hash(r[0],supplied))
+  if request.form.get("username","").strip()=="admin" and valid:session["admin"]=True;return redirect("/admin")
   return page('<section><h2>Login unsuccessful</h2><p>Check your username and password and try again.</p><a href="/admin">Back to login</a></section>'),403
  if not session.get("admin"):return page('<section><h1>Admin login</h1><form method="post">'+F+'<input required name="username" placeholder="Username"><input required type="password" name="password" placeholder="Password"><button>Login</button></form></section>')
  with db() as c:orders=c.execute("SELECT * FROM orders ORDER BY id DESC").fetchall();tickets=c.execute("SELECT * FROM tickets ORDER BY id DESC").fetchall()
