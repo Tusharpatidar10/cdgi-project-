@@ -1,4 +1,6 @@
 import os, sqlite3, secrets, hmac, json, re
+from urllib.request import urlopen
+from flask import jsonify
 from flask import Flask, request, session, redirect, render_template_string, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 app=Flask(__name__)
@@ -14,26 +16,43 @@ with db() as c:
   if len(p)<12: raise RuntimeError("Admin password must have 12+ characters")
   c.execute("INSERT OR REPLACE INTO settings VALUES ('password',?)",(generate_password_hash(p),))
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.environ.get("RENDER")=="true")
-PLANTS=[("Money Plant",149,"🌿"),("Snake Plant",299,"🪴"),("Aloe Vera",99,"🌱"),("Peace Lily",349,"🌼"),("Areca Palm",399,"🌴"),("Jade Plant",199,"🍃")]
+PLANTS=[("Money Plant",149,"🌿"),("Snake Plant",299,"🪴"),("Aloe Vera",99,"🌱"),("Peace Lily",349,"🌼"),("Areca Palm",399,"🌴"),("Jade Plant",199,"🍃"),("Tulsi",79,"🌿"),("Rose",149,"🌹"),("Hibiscus",179,"🌺"),("Marigold",69,"🌼"),("Jasmine",199,"🌸"),("Bougainvillea",249,"🌺"),("Rubber Plant",399,"🪴"),("Spider Plant",179,"🌱"),("ZZ Plant",449,"🪴"),("Monstera",599,"🌿"),("Cactus",129,"🌵"),("Lucky Bamboo",249,"🎋"),("Croton",229,"🍃"),("Chrysanthemum",149,"🌼"),("Curry Leaf",129,"🌿"),("Lemon Plant",249,"🍋"),("Guava Plant",299,"🌳"),("Mango Sapling",349,"🌳")]
 EMAIL="0832CS1357tushar@cdgi.edu.in"
 F='<input type="hidden" name="csrf" value="{{csrf}}">'
 def page(body,**kw):
  if "csrf" not in session:session["csrf"]=secrets.token_hex(24)
- return render_template_string("""<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jay Sawariya Seth Plant Serive</title><style>*{box-sizing:border-box}body{margin:0;background:#f4f7ef;color:#173b2c;font:16px system-ui}header{background:#164e35;color:white;padding:24px}nav a{color:white;margin-right:20px}main{max-width:1050px;margin:30px auto;padding:0 18px}article,section{background:white;padding:22px;border-radius:16px;margin-bottom:16px;border:1px solid #dbe5d9}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}.plant{font-size:75px;text-align:center;background:#e8f2e1}input,textarea,select,button{font:inherit;padding:12px;border:1px solid #b8cbbd;border-radius:8px;margin:6px 0;max-width:100%}input,textarea,select{width:100%}button{background:#176344;color:white;cursor:pointer}a{color:#176344}table{width:100%;border-collapse:collapse}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd}@media print{nav,button,footer{display:none}}</style><header><h2>JAY SAWARIYA SETH PLANT SERIVE</h2><nav><a href="/">Shop</a><a href="/support">Support</a><a href="/admin">Admin</a></nav></header><main>"""+body+'<footer><a href="mailto:'+EMAIL+'">Email support</a></footer></main></html>',csrf=session["csrf"],**kw)
+ return render_template_string("""<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jay Sawariya Seth Plant Serive</title><style>*{box-sizing:border-box}body{margin:0;background:#f4f7ef;color:#173b2c;font:16px system-ui}header{background:#164e35;color:white;padding:24px}nav a{color:white;margin-right:20px}main{max-width:1050px;margin:30px auto;padding:0 18px}article,section{background:white;padding:22px;border-radius:16px;margin-bottom:16px;border:1px solid #dbe5d9}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}.plant{font-size:75px;text-align:center;background:#e8f2e1}input,textarea,select,button{font:inherit;padding:12px;border:1px solid #b8cbbd;border-radius:8px;margin:6px 0;max-width:100%}input,textarea,select{width:100%}button{background:#176344;color:white;cursor:pointer}a{color:#176344}table{width:100%;border-collapse:collapse}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd}@media print{nav,button,footer{display:none}}body{background:linear-gradient(135deg,#e0f7e8,#fff5d8)}header{background:linear-gradient(110deg,#07553d,#279b63);position:relative}header h2{font-size:clamp(18px,4vw,28px)}article,section{box-shadow:0 8px 25px #174b2920}.plant{border-radius:12px;background:linear-gradient(135deg,#d1f4d4,#fff0bb)}button{background:linear-gradient(100deg,#087b49,#32a66a);font-weight:700}.hero{background:linear-gradient(110deg,#126443,#50a76b);color:white;padding:35px;border-radius:22px;margin-bottom:20px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.cart{position:sticky;bottom:0;background:#fff;padding:14px;border-radius:14px;box-shadow:0 -3px 20px #173b2c22;z-index:2}.error{background:#fff0e9;color:#9a3412;padding:15px;border-radius:12px}@media(max-width:600px){main{padding:0 10px;margin:15px auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}article{padding:10px}article h2{font-size:16px}.plant{font-size:48px}section{padding:15px}input,select,textarea,button{font-size:16px}table{font-size:12px}td,th{padding:5px}.hero{padding:22px}}</style><header><h2>JAY SAWARIYA SETH PLANT SERIVE</h2><nav><a href="/">Shop</a><a href="/support">Support</a><a href="/admin">Admin</a></nav></header><main>"""+body+'<footer><a href="mailto:'+EMAIL+'">Email support</a></footer></main></html>',csrf=session["csrf"],**kw)
 @app.before_request
 def protect():
  if request.method=="POST" and not hmac.compare_digest(session.get("csrf","!"),request.form.get("csrf","")):abort(403)
 def gst():
  with db() as c:return int(c.execute("SELECT v FROM settings WHERE k='gst'").fetchone()[0])
+@app.get("/pin/<pin>")
+def pin_lookup(pin):
+ if not re.fullmatch(r"[1-9][0-9]{5}",pin):return jsonify(error="Invalid PIN"),400
+ try:
+  with urlopen("https://api.postalpincode.in/pincode/"+pin,timeout=5) as response:data=json.load(response)
+  offices=data[0].get("PostOffice") or []
+  if offices:return jsonify(state=offices[0]["State"],district=offices[0]["District"],city=offices[0]["District"],offices=[o["Name"] for o in offices])
+ except Exception:pass
+ return jsonify(error="PIN lookup unavailable. Enter city and state manually."),404
 @app.get("/")
 def home():
- return page('<h1>Bring nature home</h1><form method="post" action="/order">'+F+'<div class="grid">{% for n,p,e in plants %}<article><div class="plant">{{e}}</div><h2>{{n}}</h2>₹{{p}}<input type="number" name="q{{loop.index0}}" min="0" max="99" value="0"></article>{% endfor %}</div><section><h2>Delivery details</h2><input required name="name" placeholder="Full name"><input required name="phone" pattern="[0-9]{10}" placeholder="Mobile"><textarea required name="address" placeholder="Full address and PIN"></textarea><p>Cash on delivery only · GST {{rate}}%</p><button>Place order</button></section></form>',plants=PLANTS,rate=gst())
+ return shop()
+def shop(error="",values=None):
+ return page("""<div class="hero"><h1>Grow a little happiness 🌿</h1><p>Explore our nursery collection · Cash on delivery</p></div>{% if error %}<p class="error" role="alert">{{error}}</p>{% endif %}<input id="search" placeholder="Search plants..." oninput="filterPlants()"><form method="post" action="/order">"""+F+"""<div class="grid">{% for n,p,e in plants %}<article class="product" data-name="{{n|lower}}"><div class="plant">{{e}}</div><h2>{{n}}</h2><strong>₹{{p}}</strong><label>Quantity<input type="number" class="qty" data-price="{{p}}" name="q{{loop.index0}}" min="0" max="99" value="{{values.get('q'~loop.index0,'0')}}" inputmode="numeric" oninput="total()"></label></article>{% endfor %}</div><section id="checkout"><h2>Delivery address</h2><div class="fields">{% for key,label in [('name','Full name'),('phone','Mobile number'),('line1','Address line 1 / House number'),('line2','Address line 2 / Area (optional)'),('landmark','Landmark (optional)'),('pin','PIN code'),('city','City / Town'),('district','District'),('state','State')] %}<label>{{label}}<input name="{{key}}" id="{{key}}" value="{{values.get(key,'')}}" {% if key not in ['line2','landmark'] %}required{% endif %} {% if key=='pin' %}inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" oninput="lookupPin()"{% elif key=='phone' %}type="tel" inputmode="tel" pattern="[0-9+ ()-]{10,18}"{% endif %}></label>{% endfor %}</div><p id="pinstatus" aria-live="polite"></p><p>India · Cash on delivery only · GST {{rate}}%</p></section><div class="cart"><strong id="summary"></strong> <a href="#checkout">Delivery details</a> <button>Place COD order</button></div></form><script>function filterPlants(){let q=document.getElementById('search').value.toLowerCase();document.querySelectorAll('.product').forEach(x=>x.hidden=!x.dataset.name.includes(q))}function total(){let n=0,s=0;document.querySelectorAll('.qty').forEach(x=>{let q=Number(x.value)||0;n+=q;s+=q*Number(x.dataset.price)});document.getElementById('summary').textContent=n+' plants · ₹'+(s*(1+{{rate}}/100)).toFixed(2)}total();let timer;function lookupPin(){clearTimeout(timer);let p=document.getElementById('pin').value;if(!/^[1-9][0-9]{5}$/.test(p))return;timer=setTimeout(async()=>{let msg=document.getElementById('pinstatus');msg.textContent='Looking up PIN…';try{let r=await fetch('/pin/'+p);let d=await r.json();if(document.getElementById('pin').value!==p)return;if(!r.ok)throw Error();for(let k of ['city','district','state'])document.getElementById(k).value=d[k];msg.textContent='PIN found. Please confirm your city and state.'}catch(e){msg.textContent='PIN lookup unavailable. Please enter city, district and state manually.'}},300)}</script>""",plants=PLANTS,rate=gst(),error=error,values=values or {})
 @app.post("/order")
 def order():
  try:qs=[int(request.form.get("q"+str(i),0)) for i in range(len(PLANTS))]
- except ValueError:abort(400)
- n,p,a=[request.form.get(k,"").strip() for k in ("name","phone","address")]
- if not n or not a or not re.fullmatch(r"[0-9]{10}",p) or not any(qs) or any(q<0 or q>99 for q in qs):abort(400)
+ except ValueError:return shop("Enter a valid whole-number quantity.",request.form),400
+ n=request.form.get("name","").strip()
+ p=re.sub(r"[^0-9]","",request.form.get("phone",""))
+ if len(p)==12 and p.startswith("91"):p=p[2:]
+ fields={k:request.form.get(k,"").strip() for k in ("line1","line2","landmark","pin","city","district","state")}
+ if not any(qs) or any(q<0 or q>99 for q in qs):return shop("Select at least one plant with quantity between 1 and 99.",request.form),400
+ if not n or not re.fullmatch(r"[0-9]{10}",p):return shop("Enter your name and valid 10-digit mobile number.",request.form),400
+ if not all(fields[k] for k in ("line1","city","district","state")) or not re.fullmatch(r"[1-9][0-9]{5}",fields["pin"]):return shop("Complete address line 1, city, district, state and valid six-digit PIN.",request.form),400
+ a=", ".join(v for v in fields.values() if v)+", India"
  items=[(x[0],q,x[1]*100) for x,q in zip(PLANTS,qs) if q]; sub=sum(q*r for _,q,r in items); tax=(sub*gst()+50)//100; token=secrets.token_urlsafe(24)
  with db() as c:
   c.execute("BEGIN IMMEDIATE")
@@ -65,7 +84,7 @@ def admin():
  if request.method=="POST":
   with db() as c:r=c.execute("SELECT v FROM settings WHERE k='password'").fetchone()
   if r and request.form.get("username")=="admin" and check_password_hash(r[0],request.form.get("password","")):session["admin"]=True;return redirect("/admin")
-  abort(403)
+  return page('<section><h2>Login unsuccessful</h2><p>Check your username and password and try again.</p><a href="/admin">Back to login</a></section>'),403
  if not session.get("admin"):return page('<section><h1>Admin login</h1><form method="post">'+F+'<input required name="username" placeholder="Username"><input required type="password" name="password" placeholder="Password"><button>Login</button></form></section>')
  with db() as c:orders=c.execute("SELECT * FROM orders ORDER BY id DESC").fetchall();tickets=c.execute("SELECT * FROM tickets ORDER BY id DESC").fetchall()
  return page('<h1>Admin dashboard</h1><form method="post" action="/logout">'+F+'<button>Logout</button></form><form method="post" action="/update">'+F+'<input type="hidden" name="kind" value="gst"><select name="status"><option value="0">0%</option><option value="18" {% if rate==18 %}selected{% endif %}>18%</option></select><button>Save verified GST rate</button></form><h2>Orders ({{orders|length}})</h2>{% for o in orders %}<article>#{{o.id}} · {{o.name}} · {{o.phone}}<p>{{o.address}}</p><a href="/invoice/{{o.token}}">Invoice</a><form method="post" action="/update">'+F+'<input type="hidden" name="kind" value="order"><input type="hidden" name="id" value="{{o.id}}"><select name="status">{% for s in ["Confirmed","Shipped","Delivered","Cancelled"] %}<option {% if s==o.status %}selected{% endif %}>{{s}}</option>{% endfor %}</select><label><input style="width:auto" type="checkbox" name="paid" {% if o.paid %}checked{% endif %}>COD received</label><button>Update</button></form></article>{% endfor %}<h2>Tickets ({{tickets|length}})</h2>{% for t in tickets %}<article>TKT-{{t.id}} · {{t.email}} · {{t.issue}}<p>{{t.message}}</p><form method="post" action="/update">'+F+'<input type="hidden" name="kind" value="ticket"><input type="hidden" name="id" value="{{t.id}}"><select name="status">{% for s in ["Pending","In Progress","Resolved","Closed"] %}<option {% if s==t.status %}selected{% endif %}>{{s}}</option>{% endfor %}</select><textarea name="reply">{{t.reply}}</textarea><button>Save reply</button></form></article>{% endfor %}',orders=orders,tickets=tickets,rate=gst())
@@ -82,5 +101,8 @@ def update():
 @app.post("/logout")
 def logout():
  session.clear();return redirect("/")
+@app.errorhandler(403)
+def forbidden(e):
+ return page('<section><h2>Session expired or access denied</h2><p>Open the form again and retry.</p><a href="/">Shop</a> · <a href="/admin">Admin login</a></section>'),403
 if __name__=="__main__":
  app.run(host="0.0.0.0",port=int(os.environ.get("PORT","5000")))
