@@ -6,40 +6,43 @@ from flask import jsonify
 from flask import Flask, request, session, redirect, render_template_string, abort, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
 app=Flask(__name__)
-def db():
- c=sqlite3.connect(os.environ.get("DATABASE_PATH","nursery.db")); c.row_factory=sqlite3.Row; return c
+import psycopg
+from psycopg.rows import dict_row
+class Row(dict):
+ def __getitem__(self,k):
+  return list(self.values())[k] if isinstance(k,int) else super().__getitem__(k)
+def row_factory(cursor):
+ names=[col.name for col in cursor.description] if cursor.description else []
+ return lambda values: Row(zip(names,values))
+class DB:
+ def __enter__(self):
+  self.conn=psycopg.connect(os.environ["DATABASE_URL"],sslmode="require",options="-c search_path=nursery",row_factory=row_factory)
+  return self
+ def __exit__(self,*args):
+  try:
+   if args[0]: self.conn.rollback()
+   else: self.conn.commit()
+  finally: self.conn.close()
+ def execute(self,sql,params=()):
+  if sql=="BEGIN IMMEDIATE": sql="LOCK TABLE orders IN EXCLUSIVE MODE"
+  return self.conn.execute(sql.replace("?","%s"),params)
+ def executemany(self,sql,params):
+  with self.conn.cursor() as cur: cur.executemany(sql.replace("?","%s"),params)
+def db(): return DB()
 with db() as c:
- c.executescript("CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT); CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY,name TEXT,phone TEXT,address TEXT,items TEXT,subtotal INTEGER,tax INTEGER,token TEXT UNIQUE,status TEXT DEFAULT 'Confirmed',paid INTEGER DEFAULT 0,created TEXT DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY,oid INTEGER,email TEXT,issue TEXT,message TEXT,token TEXT UNIQUE,status TEXT DEFAULT 'Pending',reply TEXT DEFAULT '');")
- c.execute("INSERT OR IGNORE INTO settings VALUES ('secret',?)",(secrets.token_hex(32),))
- c.execute("INSERT OR IGNORE INTO settings VALUES ('gst','0')")
+ c.execute("INSERT INTO settings VALUES ('secret',?) ON CONFLICT DO NOTHING",(secrets.token_hex(32),))
+ c.execute("INSERT INTO settings VALUES ('gst','0') ON CONFLICT DO NOTHING")
  app.secret_key=c.execute("SELECT v FROM settings WHERE k='secret'").fetchone()[0]
  if os.environ.get("ADMIN_PASSWORD"):
   p=os.environ["ADMIN_PASSWORD"]
   if len(p)<12: raise RuntimeError("Admin password must have 12+ characters")
-  c.execute("INSERT OR REPLACE INTO settings VALUES ('password',?)",(generate_password_hash(p),))
-with db() as c:
- if "email" not in [row[1] for row in c.execute("PRAGMA table_info(orders)")]:
-  c.execute("ALTER TABLE orders ADD COLUMN email TEXT DEFAULT ''")
- if "email_status" not in [row[1] for row in c.execute("PRAGMA table_info(orders)")]:
-  c.execute("ALTER TABLE orders ADD COLUMN email_status TEXT DEFAULT 'Not configured'")
-with db() as c:
- if "courier_tracking" not in [row[1] for row in c.execute("PRAGMA table_info(orders)")]:
-  c.execute("ALTER TABLE orders ADD COLUMN courier_tracking TEXT DEFAULT ''")
-with db() as c:
- c.execute("CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL,password TEXT NOT NULL)")
- if "customer_id" not in [row[1] for row in c.execute("PRAGMA table_info(orders)")]:
-  c.execute("ALTER TABLE orders ADD COLUMN customer_id INTEGER")
-with db() as c:
- if "platform_fee" not in [row[1] for row in c.execute("PRAGMA table_info(orders)")]:c.execute("ALTER TABLE orders ADD COLUMN platform_fee INTEGER NOT NULL DEFAULT 0")
+  c.execute("INSERT INTO settings VALUES ('password',?) ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v",(generate_password_hash(p),))
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.environ.get("RENDER")=="true")
 PLANTS=[("Money Plant",149,"🌿"),("Snake Plant",299,"🪴"),("Aloe Vera",99,"🌱"),("Peace Lily",349,"🌼"),("Areca Palm",399,"🌴"),("Jade Plant",199,"🍃"),("Tulsi",79,"🌿"),("Rose",149,"🌹"),("Hibiscus",179,"🌺"),("Marigold",69,"🌼"),("Jasmine",199,"🌸"),("Bougainvillea",249,"🌺"),("Rubber Plant",399,"🪴"),("Spider Plant",179,"🌱"),("ZZ Plant",449,"🪴"),("Monstera",599,"🌿"),("Cactus",129,"🌵"),("Lucky Bamboo",249,"🎋"),("Croton",229,"🍃"),("Chrysanthemum",149,"🌼"),("Curry Leaf",129,"🌿"),("Lemon Plant",249,"🍋"),("Guava Plant",299,"🌳"),("Mango Sapling",349,"🌳")]
 with db() as c:
- c.execute("CREATE TABLE IF NOT EXISTS catalogue(id INTEGER PRIMARY KEY,name TEXT,price INTEGER,emoji TEXT,discount INTEGER DEFAULT 0)")
  if not c.execute("SELECT 1 FROM settings WHERE k='catalogue_seeded'").fetchone():
   c.executemany("INSERT INTO catalogue(name,price,emoji) VALUES(?,?,?)",PLANTS)
   c.execute("INSERT INTO settings VALUES('catalogue_seeded','1')")
-with db() as c:
- if "photo" not in [row[1] for row in c.execute("PRAGMA table_info(catalogue)")]:c.execute("ALTER TABLE catalogue ADD COLUMN photo TEXT DEFAULT ''")
 PHOTO_SPECIES=dict(zip([p[0] for p in PLANTS],["Epipremnum aureum","Dracaena trifasciata","Aloe vera","Spathiphyllum wallisii","Dypsis lutescens","Crassula ovata","Ocimum tenuiflorum","Rosa","Hibiscus rosa-sinensis","Tagetes erecta","Jasminum sambac","Bougainvillea glabra","Ficus elastica","Chlorophytum comosum","Zamioculcas zamiifolia","Monstera deliciosa","Mammillaria","Dracaena sanderiana","Codiaeum variegatum","Chrysanthemum morifolium","Murraya koenigii","Citrus limon","Psidium guajava","Mangifera indica"]))
 @app.get("/plant-photo/<int:pid>")
 def plant_photo(pid):
@@ -149,9 +152,9 @@ def account():
      if customer:error="Account already exists. Sign in or contact support."
      else:
       try:
-       cid=c.execute("INSERT INTO customers(phone,password) VALUES(?,?)",(phone,generate_password_hash(pw))).lastrowid
+       cid=c.execute("INSERT INTO customers(phone,password) VALUES(?,?) RETURNING id",(phone,generate_password_hash(pw))).fetchone()[0]
        session.clear();session["customer_id"]=cid;return redirect("/account")
-      except sqlite3.IntegrityError:error="Account already exists."
+      except psycopg.IntegrityError:error="Account already exists."
     elif customer and check_password_hash(customer["password"],pw):
      session.clear();session["customer_id"]=customer["id"];return redirect("/account")
     else:error="Invalid login details."
